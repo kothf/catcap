@@ -150,7 +150,7 @@ class LibraryWindow(QMainWindow):
         self.grid.setViewMode(QListView.ViewMode.IconMode)
         self.grid.setResizeMode(QListView.ResizeMode.Adjust)
         self.grid.setMovement(QListView.Movement.Static)
-        self.grid.setUniformItemSizes(True)
+        self.grid.setUniformItemSizes(False)  # date headers are full-width rows
         self.grid.setSpacing(4)
         self.grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.grid.setDragEnabled(True)
@@ -559,7 +559,7 @@ class LibraryWindow(QMainWindow):
     def refresh(self):
         selected = set(self.selected_ids())
         self.captures = self.library.query(self.query)
-        self.model.set_captures(self.captures)
+        self.model.set_captures(self.captures, grouped=self.query.sort in ("date_desc", "date_asc"))
         self._fill_list()
         self._restore_selection(selected)
         self._update_info()
@@ -599,8 +599,9 @@ class LibraryWindow(QMainWindow):
         if not ids:
             return
         sel = self.grid.selectionModel()
-        for row, cap in enumerate(self.captures):
-            if cap.id in ids:
+        for cid in ids:
+            row = self.model.row_of(cid)
+            if row >= 0:
                 sel.select(self.model.index(row), QItemSelectionModel.SelectionFlag.Select)
 
     def _update_info(self):
@@ -661,7 +662,8 @@ class LibraryWindow(QMainWindow):
             ids = [i.data(ID_ROLE) for i in self.tree.selectionModel().selectedRows(0)]
             return [i for i in ids if i]
         rows = sorted(i.row() for i in self.grid.selectionModel().selectedIndexes())
-        return [self.captures[r].id for r in rows if r < len(self.captures)]
+        caps = (self.model.cap_at(r) for r in rows)
+        return [cap.id for cap in caps if cap is not None]
 
     def _first(self, fn):
         ids = self.selected_ids()
@@ -669,12 +671,11 @@ class LibraryWindow(QMainWindow):
             fn(ids[0])
 
     def select_capture(self, capture_id):
-        for row, cap in enumerate(self.captures):
-            if cap.id == capture_id:
-                idx = self.model.index(row)
-                self.grid.selectionModel().select(idx, QItemSelectionModel.SelectionFlag.ClearAndSelect)
-                self.grid.scrollTo(idx)
-                return
+        row = self.model.row_of(capture_id)
+        if row >= 0:
+            idx = self.model.index(row)
+            self.grid.selectionModel().select(idx, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+            self.grid.scrollTo(idx)
 
     def _tree_open(self, idx):
         cid = idx.data(ID_ROLE)

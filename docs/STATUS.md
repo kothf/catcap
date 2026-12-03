@@ -1,4 +1,4 @@
-# Implementation status (v0.2.5)
+# Implementation status (v0.2.6)
 
 v0.2.0 moved the interface from GTK 3 to Qt 6 (PyQt6) with CatCap's own design; v0.2.1 made CatCap tray-first.
 Since then: safer library rebuild and move, a solid Redact tool, a more responsive library and export,
@@ -51,7 +51,7 @@ Mapped against [FRS.md](FRS.md). ✅ done · 🟡 partial · ⬜ not yet.
 |---|---|---|
 | LIB-01..05 | ✅ | Auto-save, XDG locations, PNG + JSON sidecar, metadata incl. app/window title (X11), rebuild from disk |
 | LIB-06 Move library | ✅ | Settings › Library |
-| BRW-01..06 | ✅ | Grid + list, date groups (list view), sort, sidebar, preview pane, lazy thumbnails |
+| BRW-01..06 | ✅ | Grid + list, date groups (grid and list view), sort, sidebar, preview pane, lazy thumbnails |
 | ORG-01..07 | ✅ | Rename, tags with autocomplete, collections (drag captures onto them), favourites, bulk actions, trash with auto-purge, notes |
 | ORG-08/09 | ⬜ | |
 | SRC-01/02 | ✅ | Instant search; filters for date, app, type, annotated; tag/collection via sidebar |
