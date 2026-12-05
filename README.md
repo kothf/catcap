@@ -72,6 +72,29 @@ GitHub Actions also builds the package on every push (download it from the run's
 
 Uninstall with `sudo apt remove catcap`. Your captures stay in `~/Pictures/CatCap`.
 
+### Publishing to an APT repository
+
+`packaging/apt-repo.sh` keeps a signed APT repository that can hold any number of
+packages (CatCap and other apps). It publishes plain files to a GitHub repository
+served by GitHub Pages, by default `kothf/apt` at `https://kothf.github.io/apt`.
+
+One-time setup: install the tools (`sudo apt install reprepro gnupg git dpkg-dev`),
+create an empty **public** GitHub repository `kothf/apt`, and after the first publish
+turn on Pages for it (Settings › Pages › Deploy from branch `main`, folder `/`).
+
+```bash
+packaging/apt-repo.sh add dist/catcap_0.2.6_all.deb   # also: any other .deb, several at once
+packaging/apt-repo.sh list                            # what is published
+packaging/apt-repo.sh remove some-package             # take a package out
+packaging/apt-repo.sh client                          # commands users run to add the repository
+packaging/apt-repo.sh backup-key                      # save the signing key somewhere safe
+```
+
+The first `add` creates a GPG signing key (it asks for a passphrase). Each `add` keeps
+the newest version of every package, signs the index and pushes. Settings such as the
+repository URL can be changed with environment variables listed at the top of the script.
+Users then add the repository once and get updates with `sudo apt update && sudo apt upgrade`.
+
 ## Where things are stored
 
 | What | Where |
