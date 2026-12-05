@@ -18,7 +18,7 @@
 #   APT_REPO_NAME    short name used for the keyring and sources file (default kothf)
 #   APT_REPO_LABEL   human-readable label (default "kothf apps")
 #   APT_REPO_CODENAME, APT_REPO_COMPONENTS, APT_REPO_ARCHS
-#                    (defaults: stable, main, "amd64 arm64"; Architecture: all
+#                    (defaults: stable, main, "amd64 arm64 i386"; Architecture: all
 #                    packages are listed for every architecture automatically)
 #   APT_REPO_KEY     fingerprint of an existing GPG key to sign with; if unset,
 #                    a key named "$APT_REPO_LABEL signing key" is found or created
@@ -38,7 +38,7 @@ APT_REPO_NAME="${APT_REPO_NAME:-kothf}"
 APT_REPO_LABEL="${APT_REPO_LABEL:-kothf apps}"
 APT_REPO_CODENAME="${APT_REPO_CODENAME:-stable}"
 APT_REPO_COMPONENTS="${APT_REPO_COMPONENTS:-main}"
-APT_REPO_ARCHS="${APT_REPO_ARCHS:-amd64 arm64}"
+APT_REPO_ARCHS="${APT_REPO_ARCHS:-amd64 arm64 i386}"
 APT_REPO_WORKDIR="${APT_REPO_WORKDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/apt-repo/$APT_REPO_NAME}"
 KEY_UID="${APT_REPO_LABEL} signing key"
 COMPONENT="${APT_REPO_COMPONENTS%% *}"   # packages go into the first component
