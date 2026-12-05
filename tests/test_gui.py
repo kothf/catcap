@@ -204,6 +204,33 @@ class LibraryWindowTests(AppTestCase):
         spin(300)
         self.assertFalse(self.app.library_window.preview.pixmap().isNull())
 
+    def test_grid_groups_captures_by_date(self):
+        from catcap.library_views import HEADER_ROLE
+
+        now = time.time()
+        old = [self.lib.add_capture(image(), created=now - 40 * 86400) for _ in range(2)]
+        new = [self.lib.add_capture(image(), created=now) for _ in range(3)]
+        self.app.show_library()
+        spin()
+        win = self.app.library_window
+        model = win.model
+        headers = [r for r in range(model.rowCount()) if model.index(r).data(HEADER_ROLE)]
+        self.assertEqual(len(headers), 2)
+        self.assertEqual(model.index(0).data(), "Today")
+        self.assertEqual(model.rowCount(), 7)
+        # Headers sit on rows of their own and cannot be selected.
+        first, header2 = win.grid.visualRect(model.index(1)), win.grid.visualRect(model.index(headers[1]))
+        self.assertGreater(header2.top(), first.top())
+        self.assertGreater(win.grid.visualRect(model.index(headers[1] + 1)).top(), header2.top())
+        win.grid.selectAll()
+        self.assertEqual(set(win.selected_ids()), set(old + new))
+        win.select_capture(old[0])
+        self.assertEqual(win.selected_ids(), [old[0]])
+        # Other sort orders are not grouped.
+        win.sort_combo.setCurrentIndex(2)
+        spin()
+        self.assertEqual(model.rowCount(), 5)
+
     def test_batch_and_pdf_export(self):
         from catcap import ui
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import QAbstractListModel, QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import QAbstractListModel, QPointF, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QAbstractItemView, QCompleter, QListWidget, QStyle, QStyledItemDelegate
 
@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from .library_window import LibraryWindow
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
+HEADER_ROLE = Qt.ItemDataRole.UserRole + 2
+HEADER_HEIGHT = 40
 SORT_OPTIONS = [("date_desc", "Newest first"), ("date_asc", "Oldest first"), ("name", "Name"),
                 ("size", "File size"), ("dims", "Dimensions"), ("app", "Application")]
 DATE_FILTERS = [("any", "Any time"), ("today", "Today"), ("7d", "Last 7 days"), ("30d", "Last 30 days"),
@@ -40,27 +42,53 @@ def date_group(ts: float) -> str:
 
 # ====================================================================== grid model / delegate
 class CaptureModel(QAbstractListModel):
+    """Captures for the grid. When grouped, a date header row goes before each group."""
+
     def __init__(self, window: "LibraryWindow"):
         super().__init__()
         self.win = window
         self.caps = []
+        self.rows: list = []  # a capture, or a str for a date header
+        self._row_of: dict[str, int] = {}
         self.thumbs: dict[str, QImage] = {}
         self._queue: list[str] = []
         self._timer = QTimer(self, interval=0)
         self._timer.timeout.connect(self._load_some)
 
-    def set_captures(self, caps):
+    def set_captures(self, caps, grouped=False):
         self.beginResetModel()
         self.caps = caps
+        self.rows = []
+        group = None
+        for cap in caps:
+            if grouped and date_group(cap.created) != group:
+                group = date_group(cap.created)
+                self.rows.append(group)
+            self.rows.append(cap)
+        self._row_of = {r.id: i for i, r in enumerate(self.rows) if not isinstance(r, str)}
         self.endResetModel()
 
+    def cap_at(self, row):
+        """The capture at a row, or None for a header row."""
+        item = self.rows[row] if 0 <= row < len(self.rows) else None
+        return None if isinstance(item, str) else item
+
+    def row_of(self, capture_id):
+        return self._row_of.get(capture_id, -1)
+
     def rowCount(self, parent=None):
-        return 0 if parent is not None and parent.isValid() else len(self.caps)
+        return 0 if parent is not None and parent.isValid() else len(self.rows)
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
             return None
-        cap = self.caps[index.row()]
+        cap = self.cap_at(index.row())
+        if cap is None:
+            if role == Qt.ItemDataRole.DisplayRole:
+                return self.rows[index.row()]
+            if role == HEADER_ROLE:
+                return True
+            return None
         if role == Qt.ItemDataRole.DisplayRole:
             return cap.name
         if role == ID_ROLE:
@@ -76,13 +104,15 @@ class CaptureModel(QAbstractListModel):
         return None
 
     def flags(self, index):
+        if index.isValid() and self.cap_at(index.row()) is None:
+            return Qt.ItemFlag.NoItemFlags
         return super().flags(index) | Qt.ItemFlag.ItemIsDragEnabled
 
     def mimeTypes(self):
         return ["text/uri-list", ui.IDS_MIME]
 
     def mimeData(self, indexes):
-        ids = [self.caps[i.row()].id for i in indexes]
+        ids = [cap.id for cap in (self.cap_at(i.row()) for i in indexes) if cap is not None]
         return ui.drag_mime(self.win.library, ids, self.win.config)
 
     def supportedDragActions(self):
@@ -100,11 +130,10 @@ class CaptureModel(QAbstractListModel):
             except Exception as exc:
                 print(f"catcap: thumbnail failed for {cid}: {exc}")
                 self.thumbs[cid] = QImage()
-            for row, cap in enumerate(self.caps):
-                if cap.id == cid:
-                    idx = self.index(row)
-                    self.dataChanged.emit(idx, idx, [Qt.ItemDataRole.DecorationRole])
-                    break
+            row = self.row_of(cid)
+            if row >= 0:
+                idx = self.index(row)
+                self.dataChanged.emit(idx, idx, [Qt.ItemDataRole.DecorationRole])
         if not self._queue:
             self._timer.stop()
 
@@ -117,9 +146,16 @@ class ThumbDelegate(QStyledItemDelegate):
         self.win = window
 
     def sizeHint(self, option, index):
+        if index.data(HEADER_ROLE):
+            # As wide as the view, so the header takes a row of its own and the next thumbnail starts a new row.
+            grid = self.win.grid
+            return QSize(max(THUMB + 28, grid.viewport().width() - 2 * grid.spacing() - 2), HEADER_HEIGHT)
         return QSize(THUMB + 28, THUMB * 3 // 4 + 60)
 
     def paint(self, p: QPainter, option, index):
+        if index.data(HEADER_ROLE):
+            self._paint_header(p, option, index)
+            return
         c = self.win.theme.c
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -156,7 +192,7 @@ class ThumbDelegate(QStyledItemDelegate):
             p.drawRoundedRect(frame, 6, 6)
         if selected:
             draw_brackets(p, frame.adjusted(-6, -6, 6, 6), QColor(ACCENT), 18, 3.5)
-        cap = self.win.model.caps[index.row()]
+        cap = self.win.model.cap_at(index.row())
         text_rect = QRectF(cell.left(), area.bottom() + 9, cell.width(), 20)
         font = QFont(option.font)
         font.setWeight(font.Weight.DemiBold if selected else font.Weight.Normal)
@@ -172,6 +208,24 @@ class ThumbDelegate(QStyledItemDelegate):
         sub = f"{cap.width} × {cap.height}" + (f"   #{'  #'.join(cap.tags[:2])}" if cap.tags else "")
         p.drawText(text_rect.translated(0, 19), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
                    p.fontMetrics().elidedText(sub, Qt.TextElideMode.ElideRight, int(cell.width())))
+        p.restore()
+
+    def _paint_header(self, p: QPainter, option, index):
+        c = self.win.theme.c
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(option.rect).adjusted(10, 16, -10, 0)
+        font = QFont(option.font)
+        font.setWeight(font.Weight.DemiBold)
+        p.setFont(font)
+        p.setPen(QColor(c["ink"]))
+        text = index.data(Qt.ItemDataRole.DisplayRole)
+        p.drawText(rect, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+        x = rect.left() + p.fontMetrics().horizontalAdvance(text) + 12
+        if x < rect.right():
+            p.setPen(QPen(QColor(c["line"]), 1))
+            y = round(rect.center().y()) + 0.5
+            p.drawLine(QPointF(x, y), QPointF(rect.right(), y))
         p.restore()
 
 
