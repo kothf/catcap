@@ -280,10 +280,10 @@ case "$cmd" in
         ;;
     backup-key)
         fpr="$(signing_key)"
-        out="$APT_REPO_NAME-signing-key.asc"
+        out="$HOME/$APT_REPO_NAME-signing-key.asc"
         gpg --armor --export-secret-keys "$fpr" > "$out"
         chmod 600 "$out"
-        echo "Secret key saved to $out. Keep it somewhere safe and private (not in git)."
+        echo "Secret key saved to $out. Move it to a safe private place (a USB stick or password manager), never into git."
         echo "Restore on another computer with: gpg --import $out"
         ;;
     *)
