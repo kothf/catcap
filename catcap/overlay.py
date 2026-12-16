@@ -41,7 +41,9 @@ class Overlay(QWidget):
     """
 
     def __init__(self, snap: Snapshot, mode: str, config, on_done, screen=None):
-        flags = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+        if snap.backend != "macos":   # macOS hides tool windows while another app is active
+            flags |= Qt.WindowType.Tool
         if snap.backend == "x11":
             flags |= Qt.WindowType.X11BypassWindowManagerHint
         super().__init__(None, flags)
@@ -82,7 +84,7 @@ class Overlay(QWidget):
         self.tool_rects: list = []
         self.hover_tool = None
         self.rendered = self.image
-        if snap.backend == "x11":
+        if not snap.per_screen:
             ox, oy = snap.origin
             self.setGeometry(QRect(ox, oy, round(self.iw / self.s), round(self.ih / self.s)))
         if self.snap_windows:
@@ -94,6 +96,15 @@ class Overlay(QWidget):
                 self.setScreen(self._screen)
                 self.setGeometry(self._screen.geometry())
             self.showFullScreen()
+        elif self.snap.backend == "macos":
+            # Full-screen mode would open a new Space with an animation; cover the screen instead.
+            screen = self._screen or QGuiApplication.primaryScreen()
+            self.setScreen(screen)
+            self.setGeometry(screen.geometry())
+            self.show()
+            from .capture.desktop import raise_above_menu_bar
+
+            raise_above_menu_bar(self)
         else:
             self.show()
         self.raise_()

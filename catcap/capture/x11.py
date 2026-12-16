@@ -33,7 +33,7 @@ class X11Backend:
             callback(None, str(exc))
 
     def snapshot_sync(self, include_cursor: bool = False) -> Snapshot:
-        windows, active = list_windows()   # before any CatCap overlay exists
+        windows, active = self.list_windows()   # before any CatCap overlay exists
         screens = QGuiApplication.screens()
         virtual = QGuiApplication.primaryScreen().virtualGeometry()
         scale = max(s.devicePixelRatio() for s in screens) if screens else 1.0
@@ -51,9 +51,17 @@ class X11Backend:
         windows = [_shift(w, offset) for w in windows]
         active = _shift(active, offset) if active else None
         if include_cursor:
-            composite_cursor(image, offset)
+            self.composite_cursor(image, offset)
         return Snapshot(image=image, scale=scale, origin=(virtual.x(), virtual.y()), windows=windows,
-                        active=active, monitors=monitors, pointer=pointer, backend="x11")
+                        active=active, monitors=monitors, pointer=pointer, backend=self.name)
+
+    @staticmethod
+    def list_windows():
+        return list_windows()
+
+    @staticmethod
+    def composite_cursor(image, offset):
+        composite_cursor(image, offset)
 
 
 def compose_screens(grabs, virtual, scale: float):

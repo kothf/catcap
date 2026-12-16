@@ -1,0 +1,91 @@
+name: Build macOS and Windows releases
+
+# Runs on every pull request and push to main, and on release tags (v*), where the installers
+# are attached to the GitHub release next to the .deb.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            os: windows-latest
+            app: dist/pyinstaller/CatCap/CatCap.exe
+          - target: macos-arm64
+            os: macos-15
+            app: dist/pyinstaller/CatCap.app/Contents/MacOS/CatCap
+          - target: macos-x86_64
+            os: macos-15-intel
+            app: dist/pyinstaller/CatCap.app/Contents/MacOS/CatCap
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tools
+        run: python -m pip install -r packaging/desktop/requirements.txt
+
+      - name: Unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m unittest discover -s tests -v > test.log 2>&1 || {
+            python packaging/desktop/ci_report.py "Unit tests (${{ matrix.target }})" test.log; exit 1; }
+          tail -5 test.log
+
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        run: choco install innosetup -y --no-progress
+
+      - name: Build
+        run: |
+          python packaging/desktop/build.py > build.log 2>&1 || {
+            python packaging/desktop/ci_report.py "Build (${{ matrix.target }})" build.log; exit 1; }
+          ls -l dist
+
+      - name: Start the built app once
+        run: |
+          export CATCAP_SMOKE_TEST="$PWD/smoke.txt"
+          rm -f smoke.txt
+          status=0
+          python packaging/desktop/ci_start.py "${{ matrix.app }}" app.log --library || status=$?
+          if ! grep -q '^ok' smoke.txt 2>/dev/null || grep -q 'Traceback' smoke.txt; then
+            { echo "exit status $status"; cat smoke.txt 2>/dev/null || true; echo "--- output"; cat app.log || true; } > report.txt
+            python packaging/desktop/ci_report.py "App start (${{ matrix.target }})" report.txt; exit 1
+          fi
+          cat smoke.txt
+          echo "::notice title=App start (${{ matrix.target }})::$(grep '^ok' smoke.txt)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catcap-${{ matrix.target }}
+          path: |
+            dist/CatCap-*.dmg
+            dist/CatCap-*.exe
+            dist/CatCap-*.zip
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/CatCap-*.dmg
+            dist/CatCap-*.exe
+            dist/CatCap-*.zip

@@ -1,6 +1,6 @@
-"""CatCap: screenshot capture, annotation and library app for Linux desktops."""
+"""CatCap: screenshot capture, annotation and library app for Linux, Windows and macOS."""
 
-__version__ = "0.2.6"
+__version__ = "0.3.0"
 APP_ID = "io.github.kothf.CatCap"
 APP_NAME = "CatCap"
 

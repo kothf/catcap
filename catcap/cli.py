@@ -2,7 +2,7 @@
 
 Kept free of Qt imports: when CatCap is already running in the tray, a hotkey such as
 `catcap --region` only parses its arguments and hands them to the running instance over a
-Unix socket, so the capture starts at once instead of after a Qt start-up.
+Unix socket (a named pipe on Windows), so the capture starts at once instead of after a Qt start-up.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def parse_args(argv):
     o.add_argument("--settings", action="store_true", help="open settings")
     o.add_argument("--background", action="store_true", help="start in the tray without opening a window")
     o.add_argument("--release-hotkeys", dest="release_hotkeys", action="store_true",
-                   help="remove CatCap's shortcuts and give Print Screen back to Cinnamon, then exit")
+                   help="remove CatCap's global shortcuts (and give Print Screen back to Cinnamon), then exit")
     o.add_argument("--quit", action="store_true", help="quit the running CatCap")
     o.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     p.add_argument("files", nargs="*", help="image files to open in the editor")
@@ -45,15 +45,39 @@ def parse_args(argv):
 
 
 def socket_path() -> str:
+    """QLocalServer address of the running instance: a socket file, or a pipe name on Windows."""
+    if paths.IS_WINDOWS:
+        user = os.environ.get("USERNAME") or "user"
+        return "catcap-" + "".join(c for c in user if c.isalnum()) + "-instance"
     return str(paths.runtime_dir() / "instance.sock")
+
+
+def _forward_pipe(name: str, payload: bytes) -> bool:
+    """Windows: Python's socket module has no named pipes, so use Qt's local socket."""
+    try:
+        from PyQt6.QtNetwork import QLocalSocket
+    except ImportError:
+        return False
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    if not sock.waitForConnected(1000):
+        return False
+    sock.write(payload)
+    sock.flush()
+    sock.waitForBytesWritten(1000)
+    ok = sock.waitForReadyRead(1000) and bytes(sock.readAll()).startswith(b"ok")
+    sock.disconnectFromServer()
+    return ok
 
 
 def forward(args: argparse.Namespace) -> bool:
     """Send the arguments to a running CatCap. True when one took them."""
     path = socket_path()
+    payload = json.dumps({"args": vars(args), "cwd": os.getcwd()}).encode() + b"\n"
+    if paths.IS_WINDOWS:
+        return _forward_pipe(path, payload)
     if not os.path.exists(path):
         return False
-    payload = json.dumps({"args": vars(args), "cwd": os.getcwd()}).encode() + b"\n"
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(1.0)
@@ -74,6 +98,8 @@ def main(argv=None) -> int:
     try:
         from .app import run
     except ImportError as exc:
+        if paths.frozen():
+            raise
         sys.stderr.write(f"CatCap cannot start: {exc}\nInstall python3-pyqt6, python3-pyqt6.qtsvg and "
                          "python3-xlib (or run install-deps.sh from the source folder).\n")
         return 1
