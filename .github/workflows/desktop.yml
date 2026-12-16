@@ -67,7 +67,7 @@ jobs:
           status=0
           timeout 120 "${{ matrix.app }}" --library > app.log 2>&1 || status=$?
           if ! grep -q '^ok' smoke.txt 2>/dev/null || grep -q 'Traceback' smoke.txt; then
-            { echo "exit status $status"; cat smoke.txt 2>/dev/null; echo "--- output"; cat app.log; } > report.txt
+            { echo "exit status $status"; cat smoke.txt 2>/dev/null || true; echo "--- output"; cat app.log || true; } > report.txt
             python packaging/desktop/ci_report.py "App start (${{ matrix.target }})" report.txt; exit 1
           fi
           cat smoke.txt
