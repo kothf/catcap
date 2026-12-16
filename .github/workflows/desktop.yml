@@ -64,9 +64,11 @@ jobs:
         run: |
           export CATCAP_SMOKE_TEST="$PWD/smoke.txt"
           rm -f smoke.txt
-          timeout 120 "${{ matrix.app }}" --library || true
+          status=0
+          timeout 120 "${{ matrix.app }}" --library > app.log 2>&1 || status=$?
           if ! grep -q '^ok' smoke.txt 2>/dev/null || grep -q 'Traceback' smoke.txt; then
-            python packaging/desktop/ci_report.py "App start (${{ matrix.target }})" smoke.txt; exit 1
+            { echo "exit status $status"; cat smoke.txt 2>/dev/null; echo "--- output"; cat app.log; } > report.txt
+            python packaging/desktop/ci_report.py "App start (${{ matrix.target }})" report.txt; exit 1
           fi
           cat smoke.txt
           echo "::notice title=App start (${{ matrix.target }})::$(grep '^ok' smoke.txt)"
