@@ -57,7 +57,8 @@ class ConfigTests(TempHome):
         self.assertEqual(again.get("editor", "color"), 'quote " and \\ backslash')
         self.assertEqual(again.get("capture", "delay"), 5)
         self.assertIs(again.get("general", "sound"), True)
-        self.assertEqual(oct(cfg.path.stat().st_mode & 0o777), "0o600")
+        if os.name == "posix":   # Windows has no Unix file modes
+            self.assertEqual(oct(cfg.path.stat().st_mode & 0o777), "0o600")
 
     def test_wrong_types_fall_back(self):
         from catcap import config
@@ -91,7 +92,8 @@ class LibraryTests(TempHome):
         self.assertEqual([c.id for c in lib.query(Query(sort="date_asc"))], [a, b])
         self.assertEqual(lib.apps(), ["firefox", "nemo"])
         self.assertTrue(lib.original_path(a).exists())
-        self.assertEqual(oct(lib.original_path(a).stat().st_mode & 0o777), "0o600")
+        if os.name == "posix":   # Windows has no Unix file modes
+            self.assertEqual(oct(lib.original_path(a).stat().st_mode & 0o777), "0o600")
 
     def test_collections_favourites_trash(self):
         from catcap.library import Query

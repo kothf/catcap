@@ -362,6 +362,7 @@ class OverlayDrawingTests(AppTestCase):
 
 
 class ForwardTests(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "Windows forwards over a named pipe")
     def test_cli_forwards_arguments_to_running_instance(self):
         from catcap import cli
 

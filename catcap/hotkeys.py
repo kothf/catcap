@@ -6,6 +6,9 @@ Print Screen clears Cinnamon's own screenshot bindings; the old values are saved
 when hotkeys are switched off or `catcap --release-hotkeys` is run.
 
 Settings are changed with the `gsettings` command, so no GTK libraries are needed.
+
+On Windows the same shortcuts are registered with the system while CatCap runs (hotkeys_win).
+macOS has no global hotkeys yet.
 """
 
 from __future__ import annotations
@@ -141,13 +144,24 @@ def is_cinnamon() -> bool:
 
 # ---------------------------------------------------------------- manager
 class HotkeyManager:
-    def __init__(self, config):
+    def __init__(self, config, on_trigger=None):
         self.config = config
+        self.on_trigger = on_trigger   # called with an action name (Windows hotkeys)
+        self._win = None
 
     def available(self) -> bool:
+        if paths.IS_WINDOWS:
+            return True
+        if paths.IS_MACOS:
+            return False
         return is_cinnamon() and schema_exists(CUSTOM_SCHEMA)
 
     def backend_description(self) -> str:
+        if paths.IS_WINDOWS:
+            return "Registered with Windows while CatCap runs in the tray."
+        if paths.IS_MACOS:
+            return ("Global hotkeys aren't available on macOS yet. Use the CatCap icon in the menu bar, "
+                    "or run the commands below from a Shortcuts action.")
         if self.available():
             return "Saved as Cinnamon keyboard shortcuts, so they work even when CatCap isn't running."
         return ("Global hotkeys are set up automatically on Cinnamon only. On this desktop, bind the commands "
@@ -165,6 +179,8 @@ class HotkeyManager:
             return []
         if not self.available():
             return [self.backend_description()]
+        if paths.IS_WINDOWS:
+            return self._apply_windows()
         try:
             self._apply_cinnamon()
             if self.config.get("hotkeys", "take_over_print"):
@@ -180,7 +196,28 @@ class HotkeyManager:
                 warnings.append(f"{label} ({gtk_to_qt(accel)}) is also used by {other}.")
         return warnings
 
+    def _apply_windows(self) -> list[str]:
+        if self._win is None:
+            from .hotkeys_win import WindowsHotkeys
+
+            self._win = WindowsHotkeys(self.on_trigger)
+        bindings = []
+        for action, label, _flag in ACTIONS:
+            norm = _norm(self.config.get("hotkeys", action))
+            if norm is not None:
+                bindings.append((action, label, norm))
+        warnings = self._win.set(bindings)
+        for action, label, _flag in ACTIONS:
+            accel = self.config.get("hotkeys", action)
+            for other in self.conflicts(accel, action):
+                warnings.append(f"{label} ({gtk_to_qt(accel)}) is also used by {other}.")
+        return warnings
+
     def remove(self) -> None:
+        if paths.IS_WINDOWS:
+            if self._win is not None:
+                self._win.clear()
+            return
         if not self.available():
             return
         try:
@@ -259,7 +296,7 @@ class HotkeyManager:
             return []
         found = [f"CatCap “{label}”" for a, label, _f in ACTIONS
                  if a != action and _norm(self.config.get("hotkeys", a)) == target]
-        if not self.available():
+        if not self.available() or not paths.IS_LINUX:
             return found
         take_over = self.config.get("hotkeys", "take_over_print")
         try:

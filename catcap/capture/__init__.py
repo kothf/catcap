@@ -2,11 +2,14 @@
 
 X11:     Qt screen grab, window list via python-xlib (EWMH), cursor via XFixes.
 Wayland: org.freedesktop.portal.Screenshot (xdg-desktop-portal) over Qt D-Bus.
+Windows: Qt screen grab, window list via the Win32 API (ctypes).
+macOS:   Qt screen grab (needs the Screen Recording permission), no window list.
 """
 
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 
 from PyQt6.QtGui import QGuiApplication, QImage
@@ -38,7 +41,12 @@ class Snapshot:
     active: WindowInfo | None = None
     monitors: list = field(default_factory=list)  # (name, x, y, w, h) image px
     pointer: tuple[int, int] = (0, 0)       # image px
-    backend: str = "x11"
+    backend: str = "x11"                    # x11, wayland, windows or macos
+
+    @property
+    def per_screen(self) -> bool:
+        """True when the selection overlay needs one window per monitor instead of one across all."""
+        return self.backend in ("wayland", "macos")
 
     def window_at(self, px: float, py: float) -> WindowInfo | None:
         for win in self.windows:
@@ -65,6 +73,8 @@ class Snapshot:
 def is_wayland() -> bool:
     """True in a Wayland session, even when Qt itself runs through XWayland (screens of
     other apps can then only be read through the portal)."""
+    if sys.platform in ("win32", "darwin"):
+        return False
     if os.environ.get("XDG_SESSION_TYPE") == "wayland" or os.environ.get("WAYLAND_DISPLAY"):
         return True
     app = QGuiApplication.instance()
@@ -72,6 +82,14 @@ def is_wayland() -> bool:
 
 
 def get_backend():
+    if sys.platform == "win32":
+        from .desktop import WindowsBackend
+
+        return WindowsBackend()
+    if sys.platform == "darwin":
+        from .desktop import MacBackend
+
+        return MacBackend()
     if is_wayland():
         from .portal import PortalBackend
 

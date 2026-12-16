@@ -6,8 +6,10 @@ crop frames and focus rings use corner brackets instead of square handles.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
+import sys
 
 from PyQt6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap
@@ -29,6 +31,13 @@ DARK = {
 
 
 def _system_prefers_dark() -> bool:
+    if sys.platform in ("win32", "darwin"):
+        try:
+            from PyQt6.QtGui import QGuiApplication
+
+            return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        except (AttributeError, RuntimeError):
+            return False
     if shutil.which("gsettings"):
         for schema, key in (("org.cinnamon.desktop.interface", "gtk-theme"),
                             ("org.gnome.desktop.interface", "color-scheme"),
@@ -78,7 +87,11 @@ class Theme:
         for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
             pal.setColor(QPalette.ColorGroup.Disabled, role, QColor(c["muted"]))
         app.setPalette(pal)
-        app.setStyleSheet(self.stylesheet())
+        sheet = self.stylesheet()
+        if sys.platform == "darwin":
+            # macOS counts 72 points per inch where Linux and Windows count 96: keep text the same size.
+            sheet = re.sub(r"(\d+(?:\.\d+)?)pt\b", lambda m: f"{float(m.group(1)) * 4 / 3:g}pt", sheet)
+        app.setStyleSheet(sheet)
 
     def stylesheet(self) -> str:
         c = self.c

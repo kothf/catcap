@@ -77,6 +77,8 @@ Mapped against [FRS.md](FRS.md). ✅ done · 🟡 partial · ⬜ not yet.
 | NFR-S3 Exclude windows | ⬜ | |
 | `.deb` package (NFR-D1) | ✅ | `packaging/build-deb.sh`, built in CI |
 | Flatpak (NFR-D2) | ⬜ | |
+| Windows build | 🟡 | `packaging/desktop/` (PyInstaller + Inno Setup), built and started in CI on every PR and release. Window list via Win32, hotkeys via RegisterHotKey. No pointer in captures yet. Not yet tried on a real Windows PC |
+| macOS build | 🟡 | `.dmg` for Apple silicon and Intel, built and started in CI. Capture through `screencapture` after the Screen Recording permission; no window detection, no global hotkeys. Not signed or notarised. Not yet tried on a real Mac |
 
 ## Tested so far
 - Unit tests: config, library, annotations, rendering/export, filename templates, hotkey parsing, Cinnamon hotkey takeover/restore against the real schemas, the Wayland portal flow against a mock `xdg-desktop-portal`, library rebuild/move safety, schema migrations, and

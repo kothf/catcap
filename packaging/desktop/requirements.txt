@@ -1,0 +1,5 @@
+# Build dependencies of the macOS and Windows releases (packaging/desktop/build.py).
+PyQt6==6.12.1
+PyQt6-Qt6==6.12.1
+pyinstaller==6.22.3
+Pillow==13.0.0

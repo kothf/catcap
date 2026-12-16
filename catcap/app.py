@@ -12,7 +12,6 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtDBus import QDBusConnection, QDBusMessage, QDBusPendingCallWatcher, QDBusPendingReply
 from PyQt6.QtGui import QGuiApplication, QIcon
 from PyQt6.QtNetwork import QLocalServer
 from PyQt6.QtWidgets import QApplication, QMessageBox
@@ -22,6 +21,9 @@ from .capture import Snapshot, get_backend, is_wayland
 from .config import Config
 from .library import Library
 from .theme import Theme
+
+if paths.IS_LINUX:
+    from PyQt6.QtDBus import QDBusConnection, QDBusMessage, QDBusPendingCallWatcher, QDBusPendingReply
 
 CAPTURE_FLAGS = ["region", "window", "full", "active", "monitor", "last_region"]
 
@@ -87,7 +89,7 @@ class CatCap:
         self.backend = get_backend()
         from .hotkeys import HotkeyManager
 
-        self.hotkeys = HotkeyManager(self.config)
+        self.hotkeys = HotkeyManager(self.config, on_trigger=lambda action: self.handle({action: True}, str(Path.home())))
         if self.config.get("hotkeys", "enabled"):
             self.hotkeys.apply()
         self.tray = None
@@ -262,16 +264,16 @@ class CatCap:
     def _open_overlay(self, snap: Snapshot, mode: str, action):
         from .overlay import Overlay
 
-        # On X11 one overlay spans every monitor. On Wayland a window can't be placed across
-        # outputs, so each monitor gets its own full-screen overlay showing its part of the
+        # On X11 and Windows one overlay spans every monitor. On Wayland and macOS a window can't
+        # be placed across outputs, so each monitor gets its own full-screen overlay showing its part of the
         # snapshot; the first one to finish (or cancel) closes the others.
-        if snap.backend == "wayland":
+        if snap.per_screen:
             parts = []
             screens = QGuiApplication.screens() or [QGuiApplication.primaryScreen()]
             for index, screen in enumerate(screens):
                 _n, x, y, w, h = snap.monitors[index] if index < len(snap.monitors) else (
                     "", 0, 0, snap.image.width(), snap.image.height())
-                parts.append((Snapshot(image=snap.crop(x, y, w, h), scale=snap.scale, backend="wayland"),
+                parts.append((Snapshot(image=snap.crop(x, y, w, h), scale=snap.scale, backend=snap.backend),
                               (x, y), screen))
         else:
             parts = [(snap, (0, 0), None)]
@@ -345,6 +347,19 @@ class CatCap:
     def _play_sound(self):
         if not self.config.get("general", "sound"):
             return
+        if paths.IS_MACOS:
+            sound = "/System/Library/Sounds/Tink.aiff"
+            if os.path.exists(sound):
+                subprocess.Popen(["afplay", sound], stderr=subprocess.DEVNULL)
+            return
+        if paths.IS_WINDOWS:
+            try:
+                import winsound
+
+                winsound.MessageBeep(winsound.MB_OK)
+            except (ImportError, RuntimeError):
+                pass
+            return
         if shutil.which("canberra-gtk-play"):
             subprocess.Popen(["canberra-gtk-play", "-i", "camera-shutter"], stderr=subprocess.DEVNULL)
         elif shutil.which("paplay") and os.path.exists("/usr/share/sounds/freedesktop/stereo/camera-shutter.oga"):
@@ -355,6 +370,10 @@ class CatCap:
         if error:
             print(f"catcap: {title}: {body}", file=sys.stderr)
         elif not self.config.get("general", "notifications"):
+            return
+        if not paths.IS_LINUX:   # Windows and macOS: the tray icon shows the notification
+            if not (self.tray and self.tray.message(title, body)) and error:
+                ui.error(None, title, body)
             return
         msg = QDBusMessage.createMethodCall("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                                             "org.freedesktop.Notifications", "Notify")
@@ -443,12 +462,23 @@ class CatCap:
 
         credits = "".join(f"<li><a href='{url}'>{name}</a>: {what}</li>" for name, what, url in CREDITS)
         QMessageBox.about(parent, "About CatCap",
-                          f"<h3>CatCap {__version__}</h3><p>Capture, annotate and organise screenshots on Linux.</p>"
+                          f"<h3>CatCap {__version__}</h3><p>Capture, annotate and organise screenshots.</p>"
                           f"<p>Created by <a href='{AUTHOR_URL}'>{AUTHOR}</a>, {AUTHOR_CALLSIGN}.</p>"
                           f"<p><b>Credits</b></p><ul>{credits}</ul>"
                           "<p>MIT licence · <a href='https://github.com/kothf/catcap'>github.com/kothf/catcap</a></p>")
 
     def update_autostart(self):
+        enabled = bool(self.config.get("general", "start_at_login"))
+        try:
+            if paths.IS_WINDOWS:
+                _autostart_windows(enabled)
+                return
+            if paths.IS_MACOS:
+                _autostart_macos(enabled)
+                return
+        except OSError as exc:
+            print(f"catcap: could not change start at login: {exc}", file=sys.stderr)
+            return
         target = paths.autostart_dir() / f"{APP_ID}.desktop"
         if self.config.get("general", "start_at_login"):
             paths.ensure_dir(target.parent, private=False)
@@ -480,6 +510,39 @@ class CatCap:
             ui.error(self.library_window, "Hotkeys need attention", "\n".join(warnings))
 
 
+def _autostart_windows(enabled: bool) -> None:
+    """HKCU Run key, so CatCap starts in the tray when the user signs in."""
+    import winreg
+
+    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0,
+                         winreg.KEY_SET_VALUE)
+    with key:
+        if enabled:
+            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, f'"{paths.launcher()}" --background')
+        else:
+            try:
+                winreg.DeleteValue(key, APP_NAME)
+            except FileNotFoundError:
+                pass
+
+
+def _autostart_macos(enabled: bool) -> None:
+    """A LaunchAgent that runs CatCap in the menu bar at login."""
+    import plistlib
+
+    target = Path.home() / "Library/LaunchAgents" / f"{APP_ID}.plist"
+    if not enabled:
+        try:
+            target.unlink()
+        except FileNotFoundError:
+            pass
+        return
+    paths.ensure_dir(target.parent, private=False)
+    with open(target, "wb") as f:
+        plistlib.dump({"Label": APP_ID, "ProgramArguments": [paths.launcher(), "--background"],
+                       "RunAtLoad": True, "ProcessType": "Interactive"}, f)
+
+
 def install_excepthook():
     """Log uncaught errors instead of letting PyQt abort the tray process."""
     log = paths.cache_dir() / "catcap.log"
@@ -487,6 +550,7 @@ def install_excepthook():
     def hook(exc_type, exc, tb):
         text = "".join(traceback.format_exception(exc_type, exc, tb))
         sys.stderr.write(text)
+        _smoke_report(text)
         try:
             paths.ensure_dir(log.parent)
             if log.exists() and log.stat().st_size > 1_000_000:
@@ -497,6 +561,30 @@ def install_excepthook():
             pass
 
     sys.excepthook = hook
+
+
+def _smoke_report(text: str) -> None:
+    """Release builds are started once in CI with CATCAP_SMOKE_TEST=<file>; errors go there too."""
+    target = os.environ.get("CATCAP_SMOKE_TEST")
+    if target:
+        with open(target, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+
+def _smoke_test(app) -> None:
+    """Open the main windows, then report and quit (CI check of the bundled builds)."""
+    def finish():
+        app.show_settings()
+        detail = ""
+        if app.backend.name == "windows":   # macOS would ask for the Screen Recording permission
+            snap = app.backend.snapshot_sync()
+            detail = f" snapshot={snap.image.width()}x{snap.image.height()} windows={len(snap.windows)}"
+        _smoke_report(f"ok CatCap {__version__} backend={app.backend.name} platform={QGuiApplication.platformName()} "
+                      f"icon={'yes' if not app.app_icon.isNull() else 'no'}{detail}")
+        app.quit()
+
+    app.show_library()
+    QTimer.singleShot(3000, finish)
 
 
 def run(args) -> int:
@@ -553,7 +641,10 @@ def run(args) -> int:
 
     server.newConnection.connect(on_connection)
     qapp.aboutToQuit.connect(lambda: QLocalServer.removeServer(path))
-    QTimer.singleShot(0, lambda: app.handle(vars(args), os.getcwd()))
+    if os.environ.get("CATCAP_SMOKE_TEST"):
+        _smoke_test(app)
+    else:
+        QTimer.singleShot(0, lambda: app.handle(vars(args), os.getcwd()))
     return qapp.exec()
 
 

@@ -1,8 +1,9 @@
 # CatCap
 
-Screenshot capture, annotation and library app for Linux desktops (images only, no video).
-Works on X11 and Wayland. Developed and tested on Linux Mint (Cinnamon); other desktops such as
-GNOME, KDE Plasma, Xfce and MATE work too, with hotkeys bound by hand (see below).
+Screenshot capture, annotation and library app (images only, no video). Made for Linux desktops,
+X11 and Wayland, and also released for Windows and macOS. Developed and tested on Linux Mint
+(Cinnamon); other desktops such as GNOME, KDE Plasma, Xfce and MATE work too, with hotkeys bound by
+hand (see below).
 
 - [Functional Requirements Specification](docs/FRS.md)
 - [What is implemented so far](docs/STATUS.md)
@@ -64,7 +65,7 @@ Or build it yourself from this folder:
 
 ```bash
 ./packaging/build-deb.sh                          # creates dist/catcap_<version>_all.deb
-sudo apt install ./dist/catcap_0.2.6_all.deb      # then start “CatCap” from the app menu
+sudo apt install ./dist/catcap_0.3.0_all.deb      # then start “CatCap” from the app menu
 ```
 
 GitHub Actions also builds the package on every push (download it from the run's
@@ -85,7 +86,50 @@ sudo apt install catcap
 Each GitHub release's `.deb` is published there automatically within an hour
 (see [kothf/apt](https://github.com/kothf/apt)).
 
+## Windows and macOS
+
+Every release also has builds for Windows and macOS on the
+[Releases page](https://github.com/kothf/catcap/releases/latest):
+
+| File | For |
+|---|---|
+| `CatCap-<version>-windows-x64-setup.exe` | Windows 10 and 11 (installer, no admin rights needed) |
+| `CatCap-<version>-windows-x64.zip` | Windows, portable: unzip and run `CatCap.exe` |
+| `CatCap-<version>-macos-arm64.dmg` | Macs with Apple silicon (M1 and later), macOS 12+ |
+| `CatCap-<version>-macos-x86_64.dmg` | Macs with an Intel processor, macOS 12+ |
+
+The builds are not signed with a paid certificate yet, so the system warns on first start:
+
+- **Windows:** SmartScreen says “Windows protected your PC”: click **More info › Run anyway**.
+- **macOS:** drag CatCap to Applications, then right-click it and choose **Open** (or allow it under
+  **System Settings › Privacy & Security › Open Anyway**). If macOS says the app “is damaged”, run
+  `xattr -dr com.apple.quarantine /Applications/CatCap.app` once.
+- **macOS needs the Screen Recording permission.** The first capture asks for it: turn CatCap on under
+  **System Settings › Privacy & Security › Screen Recording**, then quit and reopen CatCap. Because the
+  build isn't signed, macOS may ask again after each update.
+
+What differs from Linux:
+
+- **Hotkeys:** on Windows CatCap registers the shortcuts from **Settings › Hotkeys** while it runs in
+  the tray. On Windows 11, Print Screen opens the Snipping Tool unless you turn off **Settings ›
+  Accessibility › Keyboard › Use the Print screen key to open screen capture**. macOS has no global
+  hotkeys yet: use the CatCap icon in the menu bar.
+- **Window detection:** hovering over a window to capture it works on Windows. On macOS, select the
+  window area by dragging.
+- **Mouse pointer:** not included in Windows captures yet; on macOS it is.
+- **Open with** lists apps on Linux only; elsewhere use **Show in folder**. On Windows, **Send by
+  email** shows the image in File Explorer so you can attach it.
+- **Storage:** settings in `%APPDATA%\CatCap` (Windows) or `~/Library/Application Support/CatCap`
+  (macOS), library database in `%LOCALAPPDATA%\CatCap` or the same macOS folder; captures in
+  `Pictures\CatCap` in your home folder.
+
+To build them yourself on that system: `pip install -r packaging/desktop/requirements.txt`, then
+`python packaging/desktop/build.py` (the Windows installer also needs [Inno Setup](https://jrsoftware.org/isinfo.php)).
+GitHub Actions builds all of them on every pull request and attaches them to releases tagged `v*`.
+
 ## Where things are stored
+
+On Linux:
 
 | What | Where |
 |---|---|
@@ -114,11 +158,13 @@ pipx run ruff check catcap tests                         # lint (CI runs this to
 The library database carries a schema version. When you change `SCHEMA` in `library.py`, bump
 `SCHEMA_VERSION` and add the upgrade statements to `MIGRATIONS` so existing libraries are upgraded.
 
-Built with Python 3 and Qt 6 (PyQt6). Code layout: `catcap/capture/` (X11 and portal backends),
+Built with Python 3 and Qt 6 (PyQt6). Code layout: `catcap/capture/` (X11, portal, Windows and macOS backends),
 `overlay.py` (region selection), `editor.py` (+ `editor_tools.py`, `editor_widgets.py`),
 `library_window.py` (+ `library_views.py`), `library.py` (SQLite),
 `annotations.py` + `render.py` (non-destructive editing), `theme.py` (palette, stylesheet, icons),
-`hotkeys.py`, `tray.py`, `app.py` (CLI and workflow).
+`hotkeys.py` (+ `hotkeys_win.py`), `tray.py`, `app.py` (CLI and workflow), `paths.py` (per-system folders).
+Release packaging: `packaging/build-deb.sh` (Linux) and `packaging/desktop/` (PyInstaller builds for
+Windows and macOS). Keep both building: CI checks them on every pull request.
 
 To give Print Screen back to Cinnamon (for example before uninstalling), run `catcap --release-hotkeys`.
 

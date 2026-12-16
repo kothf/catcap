@@ -11,11 +11,13 @@ import time
 from pathlib import Path
 
 from PyQt6.QtCore import QMimeData, Qt, QUrl
-from PyQt6.QtDBus import QDBusConnection, QDBusMessage, QDBusPendingCallWatcher, QDBusPendingReply
 from PyQt6.QtGui import QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import QApplication, QFileDialog, QInputDialog, QLineEdit, QMenu, QMessageBox, QProgressDialog
 
 from . import paths, render
+
+if paths.IS_LINUX:
+    from PyQt6.QtDBus import QDBusConnection, QDBusMessage, QDBusPendingCallWatcher, QDBusPendingReply
 
 IDS_MIME = "application/x-catcap-ids"
 _SAFE = re.compile(r"[^\w\-. ]+", re.UNICODE)
@@ -233,6 +235,12 @@ def export_pdf_dialog(parent, library, config, ids: list[str]) -> None:
 
 # ------------------------------------------------------------------ desktop integration
 def show_in_folder(path: Path) -> None:
+    if paths.IS_WINDOWS:
+        subprocess.Popen(["explorer", "/select,", str(path)])
+        return
+    if paths.IS_MACOS:
+        subprocess.Popen(["open", "-R", str(path)])
+        return
     msg = QDBusMessage.createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
                                         "org.freedesktop.FileManager1", "ShowItems")
     msg.setArguments([[QUrl.fromLocalFile(str(path)).toString()], ""])
@@ -253,7 +261,9 @@ _pending: set = set()   # keeps D-Bus watchers alive until they finish
 
 
 def image_apps() -> list[tuple[str, str]]:
-    """(name, Exec) of installed apps that open PNG images, for the Open with menu."""
+    """(name, Exec) of installed apps that open PNG images, for the Open with menu (Linux only)."""
+    if not paths.IS_LINUX:
+        return []
     dirs = [Path(p) / "applications" for p in
             [os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))]
             + os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")]
@@ -305,7 +315,15 @@ def open_with_menu(parent, path_factory) -> QMenu:
 
 
 def send_email(path: Path) -> bool:
+    """Start a new mail with the image attached. Windows has no standard way to do that, so the
+    image is shown in File Explorer, ready to drag into a mail."""
+    if paths.IS_WINDOWS:
+        show_in_folder(path)
+        return True
     try:
+        if paths.IS_MACOS:
+            subprocess.Popen(["open", "-a", "Mail", str(path)])
+            return True
         subprocess.Popen(["xdg-email", "--attach", str(path)], start_new_session=True)
         return True
     except OSError:
